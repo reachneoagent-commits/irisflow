@@ -4,6 +4,7 @@ import { RotateCcw, Home, X, Mic, MicOff, Video, VideoOff } from 'lucide-react'
 import { reloginIfExpired } from './session.js'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import { LiveKitRoom, usePreviewTracks, RoomAudioRenderer } from '@livekit/components-react'
+import { DisconnectReason } from 'livekit-client'
 import Brand from './Brand.jsx'
 import MeetingView from './MeetingView.jsx'
 import { copyText } from './Invite.jsx'
@@ -83,6 +84,14 @@ function PreJoinPanel({ code, isHost, onSubmit, onBack, err, setErr }) {
   )
 }
 
+const dropReason = (r) => {
+  if (r === DisconnectReason.CLIENT_INITIATED) return ''
+  if (r === DisconnectReason.PARTICIPANT_REMOVED) return 'The host removed you from the meeting.'
+  if (r === DisconnectReason.ROOM_DELETED) return 'The meeting was ended.'
+  if (r === DisconnectReason.SERVER_SHUTDOWN) return 'The meeting server restarted. Try rejoining.'
+  return 'The connection to the meeting was lost. Try rejoining; you may be asked to sign in again.'
+}
+
 const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 export default function Room({ code, onLeave }) {
@@ -92,6 +101,7 @@ export default function Room({ code, onLeave }) {
   const [token, setToken] = useState(null)
   const [isHost, setIsHost] = useState(false)
   const [err, setErr] = useState('')
+  const [dropped, setDropped] = useState('') // why the call ended, when the person didn't press Leave
   const poll = useRef(null)
   const grant = getGrant(code)
 
@@ -132,8 +142,8 @@ export default function Room({ code, onLeave }) {
       <header><Brand /></header>
       <div className="center hero left-hero">
         <div className="card">
-          <h1>You left the meeting</h1>
-          <p>Left by mistake? Jump back in, or head home to start something new.</p>
+          <h1>{dropped ? 'You were disconnected' : 'You left the meeting'}</h1>
+          <p>{dropped || 'Left by mistake? Jump back in, or head home to start something new.'}</p>
           <div className="row">
             <button className="btn btn-primary" onClick={() => { setToken(null); setStage('prejoin') }}><RotateCcw size={18} /> Rejoin</button>
             <button className="btn btn-ghost" onClick={onLeave}><Home size={18} /> Home</button>
@@ -191,7 +201,10 @@ export default function Room({ code, onLeave }) {
       video={choices.videoEnabled ? { deviceId: choices.videoDeviceId } : false}
       audio={choices.audioEnabled ? { deviceId: choices.audioDeviceId } : false}
       className="room-root"
-      onDisconnected={() => setStage('left')}
+      onDisconnected={(reason) => {
+        console.warn('[irisflow] disconnected:', DisconnectReason[reason] ?? 'connection lost')
+        setDropped(dropReason(reason)); setStage('left')
+      }}
     >
       <MeetingView code={code} grant={grant} isHost={isHost} />
       <RoomAudioRenderer />
