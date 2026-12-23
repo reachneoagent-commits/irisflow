@@ -1,3 +1,1 @@
-{ "name": "irisflow-token-server", "private": true, "type": "module",
-  "scripts": { "start": "node index.js" },
-  "dependencies": { "livekit-server-sdk": "^2.20.2" } }
+{"name":"irisflow-token-server","private":true,"type":"module","scripts":{"start":"node index.js"},"dependencies":{"livekit-server-sdk":"^2.21.0"}}
