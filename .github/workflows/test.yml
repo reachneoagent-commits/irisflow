@@ -1,0 +1,34 @@
+# Checks every pull request: the token server's join scenarios and the web build.
+# The browser meeting test (app/e2e/run.mjs) needs a screen and is run by hand.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web-and-server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Build the web app
+        working-directory: app/web
+        run: npm ci && npm run build
+      - name: Test the token server
+        working-directory: app/server
+        run: npm ci && node test/scenarios.mjs
