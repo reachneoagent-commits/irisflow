@@ -27,7 +27,7 @@ function Tile(props) {
 const same = (a, b) => a && b && a.participant.identity === b.participant.identity && a.source === b.source
 
 // Same layout as LiveKit's VideoConference, but with our buttons inside the bottom control bar.
-export default function MeetingView({ code, grant, isHost }) {
+export default function MeetingView({ code, grant, isHost, token }) {
   const [panel, setPanel] = useState(null) // 'people' | 'chat' | null
   const toggle = (p) => setPanel((cur) => (cur === p ? null : p))
   const [waiting, setWaiting, hostLost] = useLobby(code, grant, isHost, () => setPanel('people'))
@@ -129,7 +129,7 @@ export default function MeetingView({ code, grant, isHost }) {
             <a href="/" target="_blank" rel="noreferrer">Renew sign-in</a> in a new tab, then come back. The call keeps running.
           </div>
         )}
-        {panel === 'people' && <People room={code} grant={grant} isHost={isHost} waiting={waiting} setWaiting={setWaiting} onClose={() => setPanel(null)} />}
+        {panel === 'people' && <People room={code} grant={grant} token={token} isHost={isHost} waiting={waiting} setWaiting={setWaiting} onClose={() => setPanel(null)} />}
         <div className="panel chatpanel" style={{ display: panel === 'chat' ? 'flex' : 'none' }}>
           <div className="panel-head"><h3>Chat</h3><button className="ibtn sm" onClick={() => setPanel(null)} aria-label="Close panel" title="Close"><X size={18} /></button></div>
           <Chat />

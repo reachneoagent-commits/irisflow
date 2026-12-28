@@ -240,7 +240,7 @@ export default function Room({ code, onLeave }) {
       }}
     >
       <RoomDiag />
-      <MeetingView code={code} grant={grant} isHost={isHost} />
+      <MeetingView code={code} grant={grant} isHost={isHost} token={token} />
       <RoomAudioRenderer />
     </LiveKitRoom>
   )

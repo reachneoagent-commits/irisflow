@@ -5,7 +5,7 @@
 // a host admits them. A guest's LiveKit token is only ever created after approval.
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { AccessToken, RoomServiceClient, TrackSource } from 'livekit-server-sdk'
+import { AccessToken, RoomServiceClient, TokenVerifier, TrackSource } from 'livekit-server-sdk'
 
 const KEY = process.env.LIVEKIT_API_KEY || 'devkey'
 const SECRET = process.env.LIVEKIT_API_SECRET || 'secret'
@@ -18,6 +18,11 @@ const MAX_PENDING_PER_ROOM = 50
 const ev = (room, msg) => console.log(`${new Date().toISOString()} [${String(room).slice(0, 12)}] ${msg}`)
 
 const rooms = new RoomServiceClient(LK_HTTP, KEY, SECRET)
+const verifier = new TokenVerifier(KEY, SECRET)
+// Anyone in the call may mute or unmute others: they prove it with the LiveKit token the server issued them.
+const inRoom = async (room, token) => {
+  try { return !!token && (await verifier.verify(String(token)))?.video?.room === room } catch { return false }
+}
 
 // Invite codes gate *creating* meetings (comma-separated INVITE_CODES). Guests join a
 // meeting by its unguessable link and a host's approval, so they don't need a code.
@@ -159,7 +164,7 @@ http.createServer(async (req, res) => {
     // Everything below needs the host grant.
     const room = body.room ?? q.get('room')
     const grant = body.hostGrant ?? q.get('hostGrant')
-    const hostOnly = path === '/api/lobby' || path === '/api/lobby/decide' || path === '/api/mod'
+    const hostOnly = path === '/api/lobby' || path === '/api/lobby/decide'
     if (hostOnly && (!validRoom(room) || !validGrant(room, grant))) return send(res, 403, { error: 'not host' })
 
     if (path === '/api/lobby' && req.method === 'GET') {
@@ -179,6 +184,9 @@ http.createServer(async (req, res) => {
 
     if (path === '/api/mod' && req.method === 'POST') {
       const { action, identity } = body
+      const isHostCall = validRoom(room) && validGrant(room, grant)
+      // Mute/unmute: host or anyone who is in the call. Removing people stays host-only.
+      if (!(isHostCall || (action !== 'remove' && validRoom(room) && await inRoom(room, body.token)))) return send(res, 403, { error: 'not allowed' })
       if (typeof identity !== 'string') return send(res, 400, { error: 'identity required' })
       if (action !== 'remove' && action !== 'mute' && action !== 'unmute') return send(res, 400, { error: 'bad action' })
       try {
@@ -193,10 +201,10 @@ http.createServer(async (req, res) => {
           for (const t of mics) if (t.muted !== want) await rooms.mutePublishedTrack(room, identity, t.sid, want)
         }
       } catch (e) {
-        ev(room, `host ${action} of ${identity} failed: ${e?.message || e}`)
+        ev(room, `${isHostCall ? 'host' : 'guest'} ${action} of ${identity} failed: ${e?.message || e}`)
         return send(res, 404, { error: 'participant not found' })
       }
-      ev(room, `host ${action}: ${identity}`)
+      ev(room, `${isHostCall ? 'host' : 'guest'} ${action}: ${identity}`)
       return send(res, 200, { ok: true })
     }
 

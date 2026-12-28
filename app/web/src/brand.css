@@ -456,8 +456,10 @@ a.btn-link { text-decoration: none; }
 .btn-link-inline { color: #fff; text-decoration: underline; }
 .btn-link-inline:hover { color: #E5FE53; }
 
-.share-quality{display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:12px}
-.share-quality select{background:transparent;color:inherit;border:1px solid currentColor;border-radius:6px;padding:2px 4px;font:inherit;opacity:.8}
+.share-quality{display:inline-flex;flex-direction:column-reverse;align-items:center;gap:5px;margin-left:8px;min-width:62px;color:#d6d6cf;font:500 12px/1.1 var(--font-body);cursor:pointer}
+.share-quality select{appearance:none;-webkit-appearance:none;box-sizing:border-box;height:44px;min-width:62px;padding:0 22px 0 14px;border:0;border-radius:14px;background:#1f1f1f url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23F8F7F2' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center;color:#F8F7F2;font:600 13px/1 var(--font-body);cursor:pointer;text-align:center;transition:background-color .15s}
+.share-quality select:hover{background-color:#333}
+.share-quality select:focus-visible{outline:2px solid #E5FE53;outline-offset:2px}
 
 .host-warn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 90; max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; background: #111; color: #f8f7f2; border: 1px solid #333; border-left: 4px solid #d93025; border-radius: 12px; font-size: 14px; line-height: 1.4; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
 .host-warn a { color: #e5fe53; font-weight: 600; }
