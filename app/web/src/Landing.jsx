@@ -38,9 +38,9 @@ export default function Landing({ go }) {
       setErr('Could not start a meeting. Try again.'); setBusy(false)
     }
   }
-  const join = async (e) => {
-    e.preventDefault()
-    const c = parseCode(code)
+  const join = async (e, pasted) => {
+    e?.preventDefault?.()
+    const c = pasted || parseCode(code)
     if (c.length < 3) { setErr('Enter a meeting code or link.'); return }
     setBusy(true); setErr('')
     try {
@@ -101,7 +101,12 @@ export default function Landing({ go }) {
             <h1>Join a meeting</h1>
             <p className="lead">Paste the meeting link or type the code the host gave you.</p>
             <label className="flabel" htmlFor="code">Meeting code or link</label>
-            <input id="code" className={`field${err ? ' bad' : ''}`} placeholder="abc-defg-hij" autoComplete="off" autoFocus value={code} onChange={(e) => { setCode(e.target.value); setErr('') }} />
+            <input id="code" className={`field${err ? ' bad' : ''}`} placeholder="abc-defg-hij" autoComplete="off" autoFocus value={code} onChange={(e) => { setCode(e.target.value); setErr('') }}
+              onPaste={(e) => {
+                // A pasted link or message: pull out the code and carry on, no clean-up needed.
+                const c = parseCode(e.clipboardData?.getData('text'))
+                if (/^[a-z0-9]{2,}(-[a-z0-9]{2,})+$/.test(c)) { e.preventDefault(); setCode(c); join(null, c) }
+              }} />
             {err && <div className="error" role="alert">{err}</div>}
             <div className="acts">
               <button className="btn btn-primary" disabled={busy}>{busy ? 'Checking…' : 'Continue'}</button>
