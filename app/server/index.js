@@ -180,13 +180,17 @@ http.createServer(async (req, res) => {
     if (path === '/api/mod' && req.method === 'POST') {
       const { action, identity } = body
       if (typeof identity !== 'string') return send(res, 400, { error: 'identity required' })
-      if (action !== 'remove' && action !== 'mute') return send(res, 400, { error: 'bad action' })
+      if (action !== 'remove' && action !== 'mute' && action !== 'unmute') return send(res, 400, { error: 'bad action' })
       try {
         if (action === 'remove') {
           await rooms.removeParticipant(room, identity)
         } else {
           const p = await rooms.getParticipant(room, identity)
-          for (const t of p.tracks) if (t.source === TrackSource.MICROPHONE && !t.muted) await rooms.mutePublishedTrack(room, identity, t.sid, true)
+          const want = action === 'mute'
+          const mics = p.tracks.filter((t) => t.source === TrackSource.MICROPHONE)
+          if (!mics.length) return send(res, 409, { error: 'no microphone' })
+          // Unmuting needs room.enable_remote_unmute in livekit.yaml.
+          for (const t of mics) if (t.muted !== want) await rooms.mutePublishedTrack(room, identity, t.sid, want)
         }
       } catch (e) {
         ev(room, `host ${action} of ${identity} failed: ${e?.message || e}`)

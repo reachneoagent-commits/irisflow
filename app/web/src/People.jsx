@@ -40,11 +40,12 @@ export default function People({ room, grant, isHost, waiting, setWaiting, onClo
   const admitAll = () => waiting.forEach((w) => decide(w.requestId, true))
   // Host actions used to fail without a word (expired sign-in, person already gone). Say what happened.
   const mod = async (action, identity, who = 'them') => {
-    const verb = action === 'mute' ? 'mute' : 'remove'
+    const verb = action
     try {
       const r = await post('/api/mod', { room, hostGrant: grant, action, identity })
       log('host', `${verb} ${who}: ${r.status}`)
-      if (r.ok) return toast(action === 'mute' ? `Muted ${who}` : `Removed ${who}`)
+      if (r.ok) return toast(action === 'mute' ? `Muted ${who}` : action === 'unmute' ? `Unmuted ${who}` : `Removed ${who}`)
+      if (r.status === 409) return toast(`${who} has no microphone to unmute`, 'error')
       if (r.status === 404) return toast(`${who} has already left`, 'error')
       if (r.status === 403) return toast(`Only the host can ${verb} people. Rejoin as the host.`, 'error')
       toast(`Couldn't ${verb} ${who}. Try again.`, 'error')
@@ -92,7 +93,9 @@ export default function People({ room, grant, isHost, waiting, setWaiting, onClo
                 </span>
               ) : (
                 <span className="pact">
-                  <button className="btn btn-ghost sm" disabled={!p.isMicrophoneEnabled} onClick={() => mod('mute', p.identity, p.name || 'them')} title={p.isMicrophoneEnabled ? `Mute ${p.name || ''}` : 'Already muted'} aria-label={`Mute ${p.name || p.identity}`}><MicOff size={14} /> Mute</button>
+                  {p.isMicrophoneEnabled
+                    ? <button className="btn btn-ghost sm" onClick={() => mod('mute', p.identity, p.name || 'them')} title={`Mute ${p.name || ''}`} aria-label={`Mute ${p.name || p.identity}`}><MicOff size={14} /> Mute</button>
+                    : <button className="btn btn-ghost sm" onClick={() => mod('unmute', p.identity, p.name || 'them')} title={`Unmute ${p.name || ''}`} aria-label={`Unmute ${p.name || p.identity}`}><Mic size={14} /> Unmute</button>}
                   <button className="ibtn sm" onClick={() => setConfirm(p.identity)} title={`Remove ${p.name || ''} from meeting`} aria-label={`Remove ${p.name || p.identity} from meeting`}><UserX size={16} /></button>
                 </span>
               ))}

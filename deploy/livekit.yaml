@@ -6,5 +6,6 @@ rtc:
 room:
   max_participants: 10
   empty_timeout: 300
+  enable_remote_unmute: true   # lets the host unmute someone they muted
 logging:
   level: info
