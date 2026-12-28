@@ -14,6 +14,9 @@ const PORT = Number(process.env.PORT || 8787)
 const PENDING_TTL_MS = 10 * 60 * 1000
 const MAX_PENDING_PER_ROOM = 50
 
+// One line per meeting event for `docker compose logs server` (no tokens, no host grants).
+const ev = (room, msg) => console.log(`${new Date().toISOString()} [${String(room).slice(0, 12)}] ${msg}`)
+
 const rooms = new RoomServiceClient(LK_HTTP, KEY, SECRET)
 
 // Invite codes gate *creating* meetings (comma-separated INVITE_CODES). Guests join a
@@ -111,6 +114,7 @@ http.createServer(async (req, res) => {
       if (!codeOk(body.code, ip)) return send(res, 401, { error: 'invite code required' })
       const room = code()
       known.set(room, Date.now() + KNOWN_TTL_MS)
+      ev(room, 'meeting created')
       return send(res, 200, { room, hostGrant: grantFor(room) })
     }
 
@@ -126,6 +130,7 @@ http.createServer(async (req, res) => {
       const n = cleanName(name)
       if (!(await roomExists(room, hostGrant))) return send(res, 404, { error: 'not found' })
       if (validGrant(room, hostGrant)) {
+        ev(room, `host joined: ${n}`)
         return send(res, 200, { status: 'admitted', host: true, token: await mint(room, n, true) })
       }
       let m = lobby.get(room)
@@ -133,6 +138,7 @@ http.createServer(async (req, res) => {
       if (m.size >= MAX_PENDING_PER_ROOM) return send(res, 429, { error: 'too many requests' })
       const requestId = rid()
       m.set(requestId, { name: n, status: 'waiting', created: Date.now() })
+      ev(room, `waiting room: ${n} asked to join (${m.size} waiting)`)
       return send(res, 200, { status: 'waiting', requestId })
     }
 
@@ -140,9 +146,10 @@ http.createServer(async (req, res) => {
     if (path === '/api/join/status' && req.method === 'GET') {
       const room = q.get('room'), id = q.get('requestId')
       const r = validRoom(room) && lobby.get(room)?.get(id)
-      if (!r) return send(res, 404, { status: 'gone' })
+      if (!r) { ev(room, 'a waiting guest polled but their request is gone (expired, or server restarted)'); return send(res, 404, { status: 'gone' }) }
       if (r.status === 'admitted') {
         lobby.get(room).delete(id)
+        ev(room, `${r.name} admitted, token issued`)
         return send(res, 200, { status: 'admitted', host: false, token: await mint(room, r.name, false) })
       }
       if (r.status === 'denied') { lobby.get(room).delete(id); return send(res, 200, { status: 'denied' }) }
@@ -166,6 +173,7 @@ http.createServer(async (req, res) => {
       const r = lobby.get(room)?.get(body.requestId)
       if (!r) return send(res, 404, { error: 'gone' })
       r.status = body.allow ? 'admitted' : 'denied'
+      ev(room, `host ${body.allow ? 'admitted' : 'declined'} ${r.name}`)
       return send(res, 200, { ok: true })
     }
 
@@ -180,9 +188,11 @@ http.createServer(async (req, res) => {
           const p = await rooms.getParticipant(room, identity)
           for (const t of p.tracks) if (t.source === TrackSource.MICROPHONE && !t.muted) await rooms.mutePublishedTrack(room, identity, t.sid, true)
         }
-      } catch {
+      } catch (e) {
+        ev(room, `host ${action} of ${identity} failed: ${e?.message || e}`)
         return send(res, 404, { error: 'participant not found' })
       }
+      ev(room, `host ${action}: ${identity}`)
       return send(res, 200, { ok: true })
     }
 

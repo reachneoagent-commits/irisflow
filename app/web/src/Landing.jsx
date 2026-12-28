@@ -3,6 +3,7 @@ import { Video, LogIn } from 'lucide-react'
 import Brand from './Brand.jsx'
 import { setGrant } from './grant.js'
 import { reloginIfExpired, clearSavedData, signOut } from './session.js'
+import { openLog } from './diag.js'
 import { parseCode } from './code.js'
 
 export default function Landing({ go }) {
@@ -64,6 +65,7 @@ export default function Landing({ go }) {
               <button className="btn btn-link" onClick={() => setConfirmClear(false)}>Cancel</button>
             </> : <>
               <button className="btn btn-link" onClick={() => setConfirmClear(true)} title="Use this if the app is stuck or shows errors">Clear saved data</button>
+              <button className="btn btn-link" onClick={openLog} title="What the app recorded, to help fix problems">Diagnostic log</button>
               <a className="btn btn-link" href="/" onClick={(e) => { e.preventDefault(); signOut() }}>Sign out</a>
             </>}
           </div>

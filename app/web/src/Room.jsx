@@ -1,10 +1,11 @@
 import leftArt from './art/left.svg'
 import Credit from './Credit.jsx'
 import { RotateCcw, Home, X, Mic, MicOff, Video, VideoOff } from 'lucide-react'
-import { reloginIfExpired } from './session.js'
+import { reloginIfExpired, checkSignIn } from './session.js'
+import { log, openLog } from './diag.js'
 import React, { useState, useEffect, useRef, useMemo } from 'react'
-import { LiveKitRoom, usePreviewTracks, RoomAudioRenderer } from '@livekit/components-react'
-import { DisconnectReason } from 'livekit-client'
+import { LiveKitRoom, usePreviewTracks, RoomAudioRenderer, useRoomContext } from '@livekit/components-react'
+import { DisconnectReason, RoomEvent } from 'livekit-client'
 import Brand from './Brand.jsx'
 import MeetingView from './MeetingView.jsx'
 import { copyText } from './Invite.jsx'
@@ -84,6 +85,29 @@ function PreJoinPanel({ code, isHost, onSubmit, onBack, err, setErr }) {
   )
 }
 
+// Writes what LiveKit reports about the connection into the diagnostic log.
+function RoomDiag() {
+  const room = useRoomContext()
+  useEffect(() => {
+    const who = (p) => p?.name || p?.identity || 'someone'
+    const h = {
+      [RoomEvent.Connected]: () => log('call', 'connected'),
+      [RoomEvent.Reconnecting]: () => log('call', 'connection dropped, reconnecting…'),
+      [RoomEvent.SignalReconnecting]: () => log('call', 'signal connection dropped, reconnecting…'),
+      [RoomEvent.Reconnected]: () => log('call', 'reconnected'),
+      [RoomEvent.ParticipantConnected]: (p) => log('people', `${who(p)} joined`),
+      [RoomEvent.ParticipantDisconnected]: (p) => log('people', `${who(p)} left`),
+      [RoomEvent.MediaDevicesError]: (e) => log('devices', `camera/mic error: ${e?.message || e}`),
+      [RoomEvent.ConnectionQualityChanged]: (q, p) => { if (p?.isLocal && (q === 'poor' || q === 'lost')) log('network', `your connection quality is ${q}`) },
+      [RoomEvent.TrackMuted]: (pub, p) => { if (p?.isLocal) log('call', `your ${pub.source} was turned off${pub.source === 'microphone' ? ' (you, or the host muted you)' : ''}`) },
+      [RoomEvent.TrackUnmuted]: (pub, p) => { if (p?.isLocal) log('call', `your ${pub.source} was turned on`) },
+    }
+    for (const [ev, fn] of Object.entries(h)) room.on(ev, fn)
+    return () => { for (const [ev, fn] of Object.entries(h)) room.off(ev, fn) }
+  }, [room])
+  return null
+}
+
 const dropReason = (r) => {
   if (r === DisconnectReason.CLIENT_INITIATED) return ''
   if (r === DisconnectReason.PARTICIPANT_REMOVED) return 'The host removed you from the meeting.'
@@ -115,21 +139,26 @@ export default function Room({ code, onLeave }) {
 
   async function join(c) {
     setErr(''); setChoices(c)
+    log('join', `asking to join as ${grant ? 'host' : 'guest'}`)
     try {
       const r = await post('/api/join', { room: code, name: c.username || 'Guest', hostGrant: grant })
-      if (r.status === 404) { setStage('missing'); return }
-      if (r.status === 429) { setErr('Too many people are waiting to join. Ask the host to let some in, then try again.'); return }
-      if (!r.ok) throw new Error()
+      if (r.status === 404) { log('join', 'meeting not found (404)'); setStage('missing'); return }
+      if (r.status === 429) { log('join', 'too many waiting (429)'); setErr('Too many people are waiting to join. Ask the host to let some in, then try again.'); return }
+      if (!r.ok) throw new Error(`status ${r.status}`)
       const d = await r.json()
+      log('join', `server answered: ${d.status}`)
       if (d.status === 'admitted') { setToken(d.token); setIsHost(d.host); setStage('call'); return }
       setStage('waiting')
+      let pollFails = 0
       poll.current = setInterval(async () => {
         let j
-        try { j = await (await fetch(`/api/join/status?room=${code}&requestId=${d.requestId}`)).json() } catch { return } // brief network blip: keep waiting
+        try { j = await (await fetch(`/api/join/status?room=${code}&requestId=${d.requestId}`, { cache: 'no-store' })).json(); pollFails = 0 } catch { if (++pollFails === 5) log('join', 'cannot reach the server while waiting (sign-in expired or offline?)'); return } // brief network blip: keep waiting
+        if (j.status !== 'waiting') log('join', `waiting room result: ${j.status}`)
         if (j.status === 'admitted') { clearInterval(poll.current); setToken(j.token); setIsHost(false); setStage('call') }
         else if (j.status === 'denied' || j.status === 'gone') { clearInterval(poll.current); setStage('denied') }
       }, 2000)
-    } catch {
+    } catch (e) {
+      log('join', `join failed: ${e.message || 'network error'}`)
       if (await reloginIfExpired()) return
       setErr(navigator.onLine ? 'Could not reach the meeting server. Try again in a moment.' : 'You are offline. Check your internet connection and try again.')
     }
@@ -145,9 +174,10 @@ export default function Room({ code, onLeave }) {
           <h1>{dropped ? 'You were disconnected' : 'You left the meeting'}</h1>
           <p>{dropped || 'Left by mistake? Jump back in, or head home to start something new.'}</p>
           <div className="row">
-            <button className="btn btn-primary" onClick={() => { setToken(null); setStage('prejoin') }}><RotateCcw size={18} /> Rejoin</button>
+            <button className="btn btn-primary" onClick={() => { log('join', 'rejoin pressed'); setToken(null); setStage('prejoin') }}><RotateCcw size={18} /> Rejoin</button>
             <button className="btn btn-ghost" onClick={onLeave}><Home size={18} /> Home</button>
           </div>
+          {dropped && <p><button className="btn btn-link" onClick={openLog}>Show diagnostic log</button></p>}
         </div>
         <img className="hero-art" src={leftArt} alt="" />
       </div>
@@ -202,10 +232,14 @@ export default function Room({ code, onLeave }) {
       audio={choices.audioEnabled ? { deviceId: choices.audioDeviceId } : false}
       className="room-root"
       onDisconnected={(reason) => {
-        console.warn('[irisflow] disconnected:', DisconnectReason[reason] ?? 'connection lost')
+        const why = DisconnectReason[reason] ?? 'connection lost'
+        console.warn('[irisflow] disconnected:', why)
+        log('call', `call ended: ${why}`)
+        checkSignIn().then((s) => log('call', `sign-in check after the call ended: ${s}${s === 'expired' ? ' (this is likely why you were dropped)' : ''}`))
         setDropped(dropReason(reason)); setStage('left')
       }}
     >
+      <RoomDiag />
       <MeetingView code={code} grant={grant} isHost={isHost} />
       <RoomAudioRenderer />
     </LiveKitRoom>

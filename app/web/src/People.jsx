@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { useParticipants } from '@livekit/components-react'
 import { X, Mic, MicOff, UserX, Hand, Check } from 'lucide-react'
 import { toast } from './ui.jsx'
+import { log, openLog } from './diag.js'
 
 const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
@@ -18,8 +19,8 @@ export function useLobby(room, grant, isHost, onGrow) {
         if (!r.ok) throw new Error(String(r.status))
         const w = (await r.json()).waiting
         fails = 0
-        if (on) { setLost(false); setWaiting((prev) => { if (w.length > prev.length) onGrow?.(); return w }) }
-      } catch { if (on && ++fails >= 3) setLost(true) } // retry next tick; say so after ~8 s of failures
+        if (on) { setLost((was) => { if (was) log('host', 'host calls working again'); return false }); setWaiting((prev) => { if (w.length > prev.length) onGrow?.(); return w }) }
+      } catch { if (on && ++fails >= 3) setLost((was) => { if (!was) log('host', 'join requests stopped arriving: sign-in expired or offline'); return true }) } // retry next tick; say so after ~8 s of failures
     }
     tick()
     const t = setInterval(tick, 2500)
@@ -42,11 +43,13 @@ export default function People({ room, grant, isHost, waiting, setWaiting, onClo
     const verb = action === 'mute' ? 'mute' : 'remove'
     try {
       const r = await post('/api/mod', { room, hostGrant: grant, action, identity })
+      log('host', `${verb} ${who}: ${r.status}`)
       if (r.ok) return toast(action === 'mute' ? `Muted ${who}` : `Removed ${who}`)
       if (r.status === 404) return toast(`${who} has already left`, 'error')
       if (r.status === 403) return toast(`Only the host can ${verb} people. Rejoin as the host.`, 'error')
       toast(`Couldn't ${verb} ${who}. Try again.`, 'error')
     } catch {
+      log('host', `${verb} ${who}: request failed (sign-in expired or offline)`)
       // A blocked redirect to the sign-in page lands here: the host's sign-in has expired.
       toast(`Couldn't ${verb} ${who}. Your sign-in may have expired. Leave and rejoin the meeting, then try again.`, 'error')
     }
@@ -96,6 +99,7 @@ export default function People({ room, grant, isHost, waiting, setWaiting, onClo
             </div>
           ))}
         </section>
+        <p className="small"><button className="btn btn-link sm" onClick={openLog}>Diagnostic log</button></p>
       </div>
     </aside>
   )

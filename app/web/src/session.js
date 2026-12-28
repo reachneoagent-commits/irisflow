@@ -13,6 +13,16 @@ export async function reloginIfExpired() {
   return false
 }
 
+// Same check as above but only reports: 'ok', 'expired' (Cloudflare sign-in ended) or 'offline'. Never reloads.
+export async function checkSignIn() {
+  if (!navigator.onLine) return 'offline'
+  if (location.protocol !== 'https:') return 'ok'
+  try {
+    const r = await fetch('/', { redirect: 'manual', cache: 'no-store' })
+    return r.type === 'opaqueredirect' || r.status === 401 || r.status === 403 ? 'expired' : 'ok'
+  } catch { return 'expired' }
+}
+
 // Last-resort fix when the app is stuck: forget everything this app saved (cached files, settings),
 // then sign out of Cloudflare, which also removes its sign-in cookie. The person signs in again.
 export async function clearSavedData() {
