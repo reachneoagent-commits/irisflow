@@ -30,7 +30,7 @@ const same = (a, b) => a && b && a.participant.identity === b.participant.identi
 export default function MeetingView({ code, grant, isHost }) {
   const [panel, setPanel] = useState(null) // 'people' | 'chat' | null
   const toggle = (p) => setPanel((cur) => (cur === p ? null : p))
-  const [waiting, setWaiting] = useLobby(code, grant, isHost, () => setPanel('people'))
+  const [waiting, setWaiting, hostLost] = useLobby(code, grant, isHost, () => setPanel('people'))
   const { chatMessages } = useChat()
   const seen = useRef(0)
   useEffect(() => { if (panel === 'chat') seen.current = chatMessages.length }, [panel, chatMessages.length])
@@ -123,6 +123,12 @@ export default function MeetingView({ code, grant, isHost }) {
             {!compact && <div className="bar-right">{draw}{people}{chat}<StartMediaButton /></div>}
           </div>
         </div>
+        {isHost && hostLost && (
+          <div className="host-warn" role="alert">
+            Your sign-in expired, so join requests and host controls are paused.{' '}
+            <a href="/" target="_blank" rel="noreferrer">Renew sign-in</a> in a new tab, then come back. The call keeps running.
+          </div>
+        )}
         {panel === 'people' && <People room={code} grant={grant} isHost={isHost} waiting={waiting} setWaiting={setWaiting} onClose={() => setPanel(null)} />}
         <div className="panel chatpanel" style={{ display: panel === 'chat' ? 'flex' : 'none' }}>
           <div className="panel-head"><h3>Chat</h3><button className="ibtn sm" onClick={() => setPanel(null)} aria-label="Close panel" title="Close"><X size={18} /></button></div>

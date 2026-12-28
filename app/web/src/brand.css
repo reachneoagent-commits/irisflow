@@ -458,3 +458,6 @@ a.btn-link { text-decoration: none; }
 
 .share-quality{display:inline-flex;align-items:center;gap:6px;margin-left:6px;font-size:12px}
 .share-quality select{background:transparent;color:inherit;border:1px solid currentColor;border-radius:6px;padding:2px 4px;font:inherit;opacity:.8}
+
+.host-warn { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 90; max-width: min(560px, calc(100vw - 32px)); padding: 10px 14px; background: #111; color: #f8f7f2; border: 1px solid #333; border-left: 4px solid #d93025; border-radius: 12px; font-size: 14px; line-height: 1.4; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+.host-warn a { color: #e5fe53; font-weight: 600; }

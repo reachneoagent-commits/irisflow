@@ -1,26 +1,31 @@
 import React, { useEffect, useState } from 'react'
 import { useParticipants } from '@livekit/components-react'
 import { X, Mic, MicOff, UserX, Hand, Check } from 'lucide-react'
+import { toast } from './ui.jsx'
 
 const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 // Polls the lobby (host only). `onGrow` fires when someone new is waiting.
 export function useLobby(room, grant, isHost, onGrow) {
   const [waiting, setWaiting] = useState([])
+  const [lost, setLost] = useState(false) // host calls keep failing: usually the Cloudflare sign-in expired
   useEffect(() => {
     if (!isHost) return
-    let on = true
+    let on = true, fails = 0
     const tick = async () => {
       try {
-        const r = await fetch(`/api/lobby?room=${room}&hostGrant=${encodeURIComponent(grant)}`)
-        if (r.ok && on) { const w = (await r.json()).waiting; setWaiting((prev) => { if (w.length > prev.length) onGrow?.(); return w }) }
-      } catch { /* retry next tick */ }
+        const r = await fetch(`/api/lobby?room=${room}&hostGrant=${encodeURIComponent(grant)}`, { cache: 'no-store' })
+        if (!r.ok) throw new Error(String(r.status))
+        const w = (await r.json()).waiting
+        fails = 0
+        if (on) { setLost(false); setWaiting((prev) => { if (w.length > prev.length) onGrow?.(); return w }) }
+      } catch { if (on && ++fails >= 3) setLost(true) } // retry next tick; say so after ~8 s of failures
     }
     tick()
     const t = setInterval(tick, 2500)
     return () => { on = false; clearInterval(t) }
   }, [isHost, room, grant])
-  return [waiting, setWaiting]
+  return [waiting, setWaiting, lost]
 }
 
 // Side panel: who is waiting (host only) and who is in the meeting.
@@ -32,7 +37,20 @@ export default function People({ room, grant, isHost, waiting, setWaiting, onClo
     setWaiting((w) => w.filter((x) => x.requestId !== requestId))
   }
   const admitAll = () => waiting.forEach((w) => decide(w.requestId, true))
-  const mod = (action, identity) => post('/api/mod', { room, hostGrant: grant, action, identity })
+  // Host actions used to fail without a word (expired sign-in, person already gone). Say what happened.
+  const mod = async (action, identity, who = 'them') => {
+    const verb = action === 'mute' ? 'mute' : 'remove'
+    try {
+      const r = await post('/api/mod', { room, hostGrant: grant, action, identity })
+      if (r.ok) return toast(action === 'mute' ? `Muted ${who}` : `Removed ${who}`)
+      if (r.status === 404) return toast(`${who} has already left`, 'error')
+      if (r.status === 403) return toast(`Only the host can ${verb} people. Rejoin as the host.`, 'error')
+      toast(`Couldn't ${verb} ${who}. Try again.`, 'error')
+    } catch {
+      // A blocked redirect to the sign-in page lands here: the host's sign-in has expired.
+      toast(`Couldn't ${verb} ${who}. Your sign-in may have expired. Leave and rejoin the meeting, then try again.`, 'error')
+    }
+  }
   const initial = (p) => (p.name || p.identity || '?').trim().charAt(0).toUpperCase()
 
   return (
@@ -66,12 +84,12 @@ export default function People({ room, grant, isHost, waiting, setWaiting, onClo
               {isHost && !p.isLocal && (confirm === p.identity ? (
                 <span className="pact confirm">
                   <span className="small">Remove?</span>
-                  <button className="btn btn-danger sm" onClick={() => { mod('remove', p.identity); setConfirm(null) }}>Remove</button>
+                  <button className="btn btn-danger sm" onClick={() => { mod('remove', p.identity, p.name || 'them'); setConfirm(null) }}>Remove</button>
                   <button className="btn btn-ghost sm" onClick={() => setConfirm(null)}>Cancel</button>
                 </span>
               ) : (
                 <span className="pact">
-                  <button className="btn btn-ghost sm" disabled={!p.isMicrophoneEnabled} onClick={() => mod('mute', p.identity)} title={p.isMicrophoneEnabled ? `Mute ${p.name || ''}` : 'Already muted'} aria-label={`Mute ${p.name || p.identity}`}><MicOff size={14} /> Mute</button>
+                  <button className="btn btn-ghost sm" disabled={!p.isMicrophoneEnabled} onClick={() => mod('mute', p.identity, p.name || 'them')} title={p.isMicrophoneEnabled ? `Mute ${p.name || ''}` : 'Already muted'} aria-label={`Mute ${p.name || p.identity}`}><MicOff size={14} /> Mute</button>
                   <button className="ibtn sm" onClick={() => setConfirm(p.identity)} title={`Remove ${p.name || ''} from meeting`} aria-label={`Remove ${p.name || p.identity} from meeting`}><UserX size={16} /></button>
                 </span>
               ))}
